@@ -1,0 +1,89 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SeatOut(BaseModel):
+    id: int
+    row: int
+    number: int
+    price: int
+    is_booked: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class EventOut(BaseModel):
+    id: int
+    title: str
+    date: datetime
+    seats: list[SeatOut] = []
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BookingCreateIn(BaseModel):
+    seat_id: int = Field(gt=0)
+    promo_code: str | None = Field(default=None, min_length=3, max_length=20)
+
+
+class BookingOut(BaseModel):
+    id: int
+    user_id: int
+    seat_id: int
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class EventStatsOut(BaseModel):
+    total_seats: int
+    sold_tickets: int
+    free_seats: int
+    total_revenue: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PromoCodeCreateIn(BaseModel):
+    code: str = Field(min_length=4, max_length=15)
+    discount_percent: int = Field(ge=1, le=90)
+    max_uses: int = Field(gt=0)
+
+    @field_validator("code")
+    @classmethod
+    def uppercase_code(cls, value: str) -> str:
+        return value.upper()
+
+
+class PromoCodeOut(BaseModel):
+    id: int
+    code: str
+    discount_percent: int
+    max_uses: int
+    current_uses: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CleanupOut(BaseModel):
+    deleted_bookings: int
+
+class UserRegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=4, max_length=64)
+    balance: int = Field(default=5000, ge=0)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    balance: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
