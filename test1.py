@@ -8,9 +8,8 @@ def main():
     init_db()
 
     print("\n--- 2. Заполнение тестовыми данными ---")
-    seed_database()
-
     with SessionLocal() as session:
+        seed_database(session)
         print("\n--- 3. Выборка свободных мест концерта #1 ---")
         free_seats = get_available_seats(session, event_id=1)
         print(f"Найдено свободных мест: {len(free_seats)}")

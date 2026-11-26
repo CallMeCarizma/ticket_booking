@@ -70,10 +70,15 @@ class PromoCodeOut(BaseModel):
 class CleanupOut(BaseModel):
     deleted_bookings: int
 
+
 class UserRegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     password: str = Field(min_length=4, max_length=64)
     balance: int = Field(default=5000, ge=0)
+
+
+class TopUpIn(BaseModel):
+    amount: int = Field(gt=0, le=100_000, description="Сумма пополнения")
 
 
 class UserOut(BaseModel):

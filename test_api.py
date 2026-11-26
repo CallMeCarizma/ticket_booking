@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import app
 from db.database import Base, get_db
+from db.models import User
 from utils.seed import seed_database
 
 TEST_DB_URL = "sqlite:///test_tickets.db"
@@ -21,11 +22,12 @@ def override_get_db():
 
 @pytest.fixture(autouse=True)
 def setup_test_db():
-    # Подменяем SessionLocal в сервисах и get_db в FastAPI на тестовую БД
+    # Подменяем get_db в FastAPI на тестовую БД
     app.dependency_overrides[get_db] = override_get_db
 
     Base.metadata.create_all(bind=test_engine)
-    seed_database()
+    with TestingSessionLocal() as session:
+        seed_database(session)
 
     yield
 
@@ -38,6 +40,14 @@ def setup_test_db():
 client = TestClient(app)
 
 
+def auth_headers(username: str, password: str = "123456") -> dict[str, str]:
+    login = client.post(
+        "/auth/login", data={"username": username, "password": password}
+    )
+    assert login.status_code == 200, f"Login failed for {username}: {login.text}"
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
 def test_get_events() -> None:
     response = client.get("/events")
 
@@ -47,10 +57,11 @@ def test_get_events() -> None:
 
 
 def test_booking_and_conflict() -> None:
-    payload = {"user_id": 1, "seat_id": 1}
+    headers = auth_headers("alice")
+    payload = {"seat_id": 1}
 
-    response = client.post("/bookings", json=payload)
-    conflict = client.post("/bookings", json=payload)
+    response = client.post("/bookings", json=payload, headers=headers)
+    conflict = client.post("/bookings", json=payload, headers=headers)
 
     assert response.status_code == 201
     assert response.json()["seat_id"] == 1
@@ -59,12 +70,14 @@ def test_booking_and_conflict() -> None:
 
 def test_create_promo_and_book_with_discount() -> None:
     payload = {"code": "HALFOFF", "discount_percent": 50, "max_uses": 2}
+    headers = auth_headers("alice")
 
-    created = client.post("/promocodes", json=payload)
-    duplicate = client.post("/promocodes", json=payload)
+    created = client.post("/promocodes", json=payload, headers=headers)
+    duplicate = client.post("/promocodes", json=payload, headers=headers)
     booking = client.post(
         "/bookings",
-        json={"user_id": 1, "seat_id": 1, "promo_code": "HALFOFF"},
+        json={"seat_id": 1, "promo_code": "HALFOFF"},
+        headers=headers,
     )
     stats = client.get("/events/1/stats")
 
@@ -83,15 +96,99 @@ def test_create_promo_and_book_with_discount() -> None:
 
 
 def test_invalid_payload_validation() -> None:
-    invalid_booking = client.post(
-        "/bookings", json={"user_id": -10, "seat_id": 1}
-    )
+    headers = auth_headers("alice")
+    invalid_booking = client.post("/bookings", json={"seat_id": 0}, headers=headers)
     invalid_promo = client.post(
         "/promocodes",
         json={"code": "BAD", "discount_percent": 100, "max_uses": 0},
+        headers=headers,
     )
-    invalid_cleanup = client.post("/bookings/cleanup?timeout_minutes=0")
+    invalid_cleanup = client.post(
+        "/bookings/cleanup?timeout_minutes=0", headers=headers
+    )
 
     assert invalid_booking.status_code == 422
     assert invalid_promo.status_code == 422
     assert invalid_cleanup.status_code == 422
+
+
+def test_booking_requires_auth() -> None:
+    response = client.post("/bookings", json={"seat_id": 1})
+
+    assert response.status_code == 401
+
+
+def test_cannot_cancel_foreign_booking() -> None:
+    booking = client.post(
+        "/bookings", json={"seat_id": 1}, headers=auth_headers("alice")
+    )
+    assert booking.status_code == 201
+
+    cancelled = client.delete(
+        f"/bookings/{booking.json()['id']}", headers=auth_headers("anna")
+    )
+    owner_cancelled = client.delete(
+        f"/bookings/{booking.json()['id']}", headers=auth_headers("alice")
+    )
+
+    assert cancelled.status_code == 403
+    assert owner_cancelled.status_code == 204
+
+
+def test_admin_rbac_on_promocodes() -> None:
+    payload = {"code": "ADMINONLY", "discount_percent": 10, "max_uses": 1}
+
+    denied = client.post("/promocodes", json=payload, headers=auth_headers("anna"))
+    created = client.post("/promocodes", json=payload, headers=auth_headers("alice"))
+
+    assert denied.status_code == 403
+    assert created.status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [("/bookings/cleanup", "post"), ("/analytics/top-spenders", "get")],
+)
+def test_cleanup_and_analytics_require_admin(path: str, method: str) -> None:
+    request = getattr(client, method)
+
+    assert request(path).status_code == 401
+    assert request(path, headers=auth_headers("anna")).status_code == 403
+    assert request(path, headers=auth_headers("alice")).status_code == 200
+
+
+def test_top_up_credits_only_authenticated_user() -> None:
+    response = client.post(
+        "/users/me/top-up", json={"amount": 100}, headers=auth_headers("anna")
+    )
+
+    with TestingSessionLocal() as session:
+        anna = session.query(User).filter_by(username="anna").one()
+        alice = session.query(User).filter_by(username="alice").one()
+
+        assert response.status_code == 200
+        assert response.json()["username"] == "anna"
+        assert anna.balance == 9100
+        assert alice.balance == 5000
+
+
+@pytest.mark.parametrize("amount", [0, -1, 100001])
+def test_top_up_rejects_invalid_amounts(amount: int) -> None:
+    response = client.post(
+        "/users/me/top-up",
+        json={"amount": amount},
+        headers=auth_headers("anna"),
+    )
+
+    assert response.status_code == 422
+
+
+def test_top_up_requires_auth_and_accepts_maximum_amount() -> None:
+    unauthenticated = client.post("/users/me/top-up", json={"amount": 100000})
+    accepted = client.post(
+        "/users/me/top-up", json={"amount": 100000}, headers=auth_headers("anna")
+    )
+
+    assert unauthenticated.status_code == 401
+    assert accepted.status_code == 200
+    assert accepted.json()["balance"] == 109000

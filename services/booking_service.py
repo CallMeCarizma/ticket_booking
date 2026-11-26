@@ -4,14 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from db.database import SessionLocal
 from db.models import Booking, PromoCode, Seat, User
 from utils.exceptions import (
     EntityNotFoundError,
     InsufficientFundsError,
+    PermissionDeniedError,
     PromoCodeError,
     SeatAlreadyBookedError,
-    PermissionDeniedError,
 )
 
 
@@ -78,50 +77,51 @@ def book_seat(
 
 
 def cancel_booking(session: Session, booking_id: int, user_id: int) -> None:
-    with SessionLocal() as session, session.begin():
-        booking = session.get(Booking, booking_id)
-        if booking is None:
-            raise EntityNotFoundError("Бронь не найдена")
-        if booking.user_id != user_id:
-            raise PermissionDeniedError("Доступ запрещён")
-        user = session.get(User, booking.user_id, with_for_update=True)
-        seat = session.get(Seat, booking.seat_id, with_for_update=True)
-        if user is None:
-            raise EntityNotFoundError("Пользователь не найден")
+    booking = session.get(Booking, booking_id)
+    if booking is None:
+        raise EntityNotFoundError("Бронь не найдена")
+    if booking.user_id != user_id:
+        raise PermissionDeniedError("Доступ запрещён")
+    user = session.get(User, booking.user_id, with_for_update=True)
+    seat = session.get(Seat, booking.seat_id, with_for_update=True)
+    if user is None:
+        raise EntityNotFoundError("Пользователь не найден")
 
-        if seat is None:
-            raise EntityNotFoundError("Место не найдено")
-        user.balance += booking.paid_price
-        seat.is_booked = False
+    if seat is None:
+        raise EntityNotFoundError("Место не найдено")
+    user.balance += booking.paid_price
+    seat.is_booked = False
 
-        session.delete(booking)
+    session.delete(booking)
+    session.commit()
 
 
-def cleanup_expired_bookings(timeout_minutes: int = 15) -> int:
+def cleanup_expired_bookings(session: Session, timeout_minutes: int = 15) -> int:
     cutoff = datetime.now() - timedelta(minutes=timeout_minutes)
 
-    with SessionLocal() as session, session.begin():
-        expired_bookings = session.scalars(
-            select(Booking)
-            .where(
-                Booking.status == "RESERVED",
-                Booking.created_at < cutoff,
-            )
-            .order_by(Booking.user_id, Booking.id)
-            .with_for_update()
-        ).all()
+    expired_bookings = session.scalars(
+        select(Booking)
+        .where(
+            Booking.status == "RESERVED",
+            Booking.created_at < cutoff,
+        )
+        .order_by(Booking.user_id, Booking.id)
+        .with_for_update()
+    ).all()
 
-        for booking in expired_bookings:
-            user = session.get(User, booking.user_id, with_for_update=True)
-            seat = session.get(Seat, booking.seat_id, with_for_update=True)
+    for booking in expired_bookings:
+        user = session.get(User, booking.user_id, with_for_update=True)
+        seat = session.get(Seat, booking.seat_id, with_for_update=True)
 
-            if user is None:
-                raise EntityNotFoundError("Пользователь не найден")
-            if seat is None:
-                raise EntityNotFoundError("Место не найдено")
+        if user is None:
+            raise EntityNotFoundError("Пользователь не найден")
+        if seat is None:
+            raise EntityNotFoundError("Место не найдено")
 
-            user.balance += booking.paid_price
-            seat.is_booked = False
-            session.delete(booking)
+        user.balance += booking.paid_price
+        seat.is_booked = False
+        session.delete(booking)
+
+    session.commit()
 
     return len(expired_bookings)

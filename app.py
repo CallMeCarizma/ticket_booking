@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from db.database import get_db, init_db
+from db.database import SessionLocal, get_db, init_db
 from db.models import PromoCode, User
 from repositories.analytics_repo import get_event_stats, get_top_spenders
 from repositories.event_repo import get_available_seats, get_events_with_seats
@@ -22,6 +22,7 @@ from schemas import (
     PromoCodeOut,
     SeatOut,
     TokenOut,
+    TopUpIn,
     UserOut,
     UserRegisterIn,
 )
@@ -63,10 +64,20 @@ def get_current_user(
     return user
 
 
+def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ разрешен только администраторам",
+        )
+    return current_user
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    seed_database()
+    with SessionLocal() as session:
+        seed_database(session)
     yield
 
 
@@ -113,7 +124,11 @@ def read_event_stats(event_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/analytics/top-spenders")
-def read_top_spenders(limit: int = 5, db: Session = Depends(get_db)):
+def read_top_spenders(
+    limit: int = 5,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
     return get_top_spenders(db, limit)
 
 
@@ -134,7 +149,11 @@ def create_booking(
 @app.post(
     "/promocodes", response_model=PromoCodeOut, status_code=status.HTTP_201_CREATED
 )
-def create_promocode(payload: PromoCodeCreateIn, db: Session = Depends(get_db)):
+def create_promocode(
+    payload: PromoCodeCreateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
     promo_code = PromoCode(
         code=payload.code,
         discount_percent=payload.discount_percent,
@@ -151,8 +170,12 @@ def create_promocode(payload: PromoCodeCreateIn, db: Session = Depends(get_db)):
 
 
 @app.post("/bookings/cleanup", response_model=CleanupOut)
-def cleanup_bookings(timeout_minutes: int = Query(default=15, gt=0)) -> CleanupOut:
-    return CleanupOut(deleted_bookings=cleanup_expired_bookings(timeout_minutes))
+def cleanup_bookings(
+    db: Session = Depends(get_db),
+    timeout_minutes: int = Query(default=15, gt=0),
+    admin: User = Depends(get_current_admin),
+) -> CleanupOut:
+    return CleanupOut(deleted_bookings=cleanup_expired_bookings(db, timeout_minutes))
 
 
 @app.delete("/bookings/{booking_id}", status_code=204)
@@ -194,3 +217,15 @@ def login_user(
 
     access_token = create_access_token(user.id)
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.post("/users/me/top-up", response_model=UserOut, tags=["Users"])
+def top_up_balance(
+    payload: TopUpIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    current_user.balance += payload.amount
+    db.commit()
+    db.refresh(current_user)
+    return current_user
