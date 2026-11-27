@@ -9,6 +9,7 @@ from db.database import SessionLocal, init_db
 from db.models import Booking, Event, PromoCode, Seat, User
 from services.booking_service import book_seat
 from utils.exceptions import PromoCodeError
+from utils.security import hash_password
 
 
 def attempt_purchase(
@@ -42,7 +43,11 @@ def main() -> None:
 
     with SessionLocal() as session, session.begin():
         users = [
-            User(username=f"hunter_{i}_{run_id}", balance=5000)
+            User(
+                username=f"hunter_{i}_{run_id}",
+                balance=5000,
+                hashed_password=hash_password("123456"),
+            )
             for i in range(1, num_threads + 1)
         ]
         session.add_all(users)

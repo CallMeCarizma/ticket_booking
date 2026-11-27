@@ -75,7 +75,6 @@ def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
     with SessionLocal() as session:
         seed_database(session)
     yield

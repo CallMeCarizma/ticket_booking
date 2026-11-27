@@ -18,6 +18,7 @@ class EventOut(BaseModel):
     title: str
     date: datetime
     seats: list[SeatOut] = []
+    venue: str
 
     model_config = ConfigDict(from_attributes=True)
 

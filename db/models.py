@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, UniqueConstraint, String
+from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.database import Base
@@ -18,12 +18,14 @@ class User(Base):
 
     hashed_password: Mapped[str] = mapped_column(String(255))
 
+
 class Event(Base):
     __tablename__ = "events"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str]
     date: Mapped[datetime]
+    venue: Mapped[str] = mapped_column(String(150), server_default="Main Arena")
 
     seats: Mapped[list["Seat"]] = relationship(
         back_populates="event", cascade="all, delete-orphan"
