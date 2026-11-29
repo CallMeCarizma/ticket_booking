@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from db.database import SessionLocal, get_db, init_db
-from db.models import PromoCode, User
+from db.database import SessionLocal, get_db
+from db.models import Event, PromoCode, Seat, User
 from repositories.analytics_repo import get_event_stats, get_top_spenders
 from repositories.event_repo import get_available_seats, get_events_with_seats
 from repositories.user_repo import get_user_tickets
@@ -16,6 +16,7 @@ from schemas import (
     BookingCreateIn,
     BookingOut,
     CleanupOut,
+    EventCreateIn,
     EventOut,
     EventStatsOut,
     PromoCodeCreateIn,
@@ -228,3 +229,34 @@ def top_up_balance(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@app.post("/events", response_model=EventOut, status_code=201, tags=["Events"])
+def create_event(
+    payload: EventCreateIn,
+    admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    new_event = Event(
+        title=payload.title,
+        date=payload.date,
+        venue=payload.venue,
+        city=payload.city,
+        description=payload.description,
+    )
+    for row in range(1, payload.rows + 1):
+        price = int(payload.base_price * 1.5) if row == 1 else payload.base_price
+
+        for number in range(1, payload.seats_per_row + 1):
+            new_event.seats.append(
+                Seat(
+                    row=row,
+                    number=number,
+                    price=price,
+                )
+            )
+    db.add(new_event)
+    db.commit()
+    db.refresh(new_event)
+
+    return new_event

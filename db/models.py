@@ -24,8 +24,10 @@ class Event(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str]
-    date: Mapped[datetime]
+    date: Mapped[datetime] = mapped_column(index=True)
     venue: Mapped[str] = mapped_column(String(150), server_default="Main Arena")
+    city: Mapped[str] = mapped_column(String(100), server_default="Moscow")
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     seats: Mapped[list["Seat"]] = relationship(
         back_populates="event", cascade="all, delete-orphan"
@@ -34,7 +36,7 @@ class Event(Base):
 
 class Seat(Base):
     __tablename__ = "seats"
-    __table_args__ = (
+    __table_args__ = ( 
         UniqueConstraint("event_id", "row", "number", name="uq_event_seat"),
     )
 

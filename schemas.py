@@ -19,6 +19,8 @@ class EventOut(BaseModel):
     date: datetime
     seats: list[SeatOut] = []
     venue: str
+    city: str
+    description: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -93,3 +95,13 @@ class UserOut(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+class EventCreateIn(BaseModel):
+    title: str = Field(min_length=3, max_length=150)
+    date: datetime
+    venue: str = Field(default="Main Arena", min_length=2, max_length=150)
+    city: str = Field(default="Moscow", min_length=2, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    rows: int = Field(ge=1, le=20, description="Количество рядов")
+    seats_per_row: int = Field(ge=1, le=30, description="Мест в каждом ряду")
+    base_price: int = Field(gt=0, description="Базовая цена билета")

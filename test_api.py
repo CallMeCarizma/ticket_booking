@@ -192,3 +192,27 @@ def test_top_up_requires_auth_and_accepts_maximum_amount() -> None:
     assert unauthenticated.status_code == 401
     assert accepted.status_code == 200
     assert accepted.json()["balance"] == 109000
+
+def test_create_event_admin_only() -> None:
+    payload = {
+        "title": "Большой концерт",
+        "date": "2026-12-31T20:00:00",
+        "venue": "Main Arena",
+        "city": "Moscow",
+        "description": "Новогодний концерт",
+        "rows": 3,
+        "seats_per_row": 4,
+        "base_price": 1000,
+    }
+    response = client.post(
+        "/events",
+        json=payload,
+        headers=auth_headers("anna"),
+    )
+    assert response.status_code == 403
+    response = client.post(
+        "/events",
+        json=payload,
+        headers=auth_headers("alice"),
+    )
+    assert response.status_code == 201
