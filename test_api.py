@@ -22,7 +22,6 @@ def override_get_db():
 
 @pytest.fixture(autouse=True)
 def setup_test_db():
-    # Подменяем get_db в FastAPI на тестовую БД
     app.dependency_overrides[get_db] = override_get_db
 
     Base.metadata.create_all(bind=test_engine)
