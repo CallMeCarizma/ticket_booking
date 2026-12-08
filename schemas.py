@@ -25,6 +25,11 @@ class EventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class EventPageOut(BaseModel):
+    items: list[EventOut]
+    total: int
+
+
 class BookingCreateIn(BaseModel):
     seat_id: int = Field(gt=0)
     promo_code: str | None = Field(default=None, min_length=3, max_length=20)
@@ -96,6 +101,7 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
 
+
 class EventCreateIn(BaseModel):
     title: str = Field(min_length=3, max_length=150)
     date: datetime
@@ -105,3 +111,18 @@ class EventCreateIn(BaseModel):
     rows: int = Field(ge=1, le=20, description="Количество рядов")
     seats_per_row: int = Field(ge=1, le=30, description="Мест в каждом ряду")
     base_price: int = Field(gt=0, description="Базовая цена билета")
+
+
+class EventUpdateIn(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=150)
+    date: datetime | None = None
+    venue: str | None = Field(default=None, min_length=2, max_length=150)
+    city: str | None = Field(default=None, min_length=2, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class PaginatedEventsOut(BaseModel):
+    items: list[EventOut]
+    total: int
+    limit: int
+    offset: int
